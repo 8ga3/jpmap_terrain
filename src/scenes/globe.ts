@@ -38,6 +38,10 @@ import { Matrix, Vector2, Vector3 } from "@babylonjs/core/Maths/math.vector.js";
 import { CreateSphere } from "@babylonjs/core/Meshes/Builders/sphereBuilder.js";
 import type { Mesh } from "@babylonjs/core/Meshes/mesh.js";
 import { Scene } from "@babylonjs/core/scene.js";
+import {
+    tryReleasePointerCapture,
+    trySetPointerCapture,
+} from "../lib/internal/pointerCapture";
 import type { ViewMode } from "../lib/types";
 import {
     POLYGON_POINT_DRAG_THRESHOLD_PX,
@@ -644,7 +648,7 @@ export class GlobeScene {
             dragging = true;
             lastX = e.clientX;
             lastY = e.clientY;
-            canvas.setPointerCapture?.(e.pointerId);
+            trySetPointerCapture(canvas, e.pointerId);
         };
         const endDrag = (): void => {
             dragging = false;
@@ -1880,7 +1884,7 @@ export class GlobeScene {
                 startWorld,
                 startAltMeters: startGeo.altMeters,
             };
-            canvas.setPointerCapture?.(e.pointerId);
+            trySetPointerCapture(canvas, e.pointerId);
             // パン handler はこの pointerdown で既に dragging=true / pointer capture を
             // 設定済み（登録順が先）。頂点ジェスチャ中はパンを完全に無効化する。これにより
             // 万一ジェスチャが途中で解除されてもカメラがパンしない（ドラッグ競合対策）。
@@ -1951,7 +1955,7 @@ export class GlobeScene {
             const gesture = polygonPointGesture;
             if (!gesture || gesture.pointerId !== e.pointerId) return;
             polygonPointGesture = null;
-            canvas.releasePointerCapture?.(e.pointerId);
+            tryReleasePointerCapture(canvas, e.pointerId);
             if (gesture.dragging) {
                 dispatchPolygonDrag(
                     polygonPointDragEndListeners,

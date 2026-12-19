@@ -5,8 +5,8 @@
  * @remarks
  * jsdom は `getBoundingClientRect` が常にゼロ矩形を返すため、ジョイスティックの
  * ドラッグ量計算（`clientX - centerX`）は実質 `clientX` そのものになる。
- * `setPointerCapture` は jsdom 未実装のため、実装側でオプショナル呼び出し
- * （`?.()`）にしてある前提でテストする。
+ * `setPointerCapture` は合成イベントの pointerId に対して例外を投げる（jsdom の
+ * バージョンによっては未実装）ため、実装側で失敗を無視する前提でテストする。
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {

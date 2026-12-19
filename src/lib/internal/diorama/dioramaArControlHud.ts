@@ -23,6 +23,7 @@
  * 操作割り当ての全体像は {@link module:src/lib/internal/diorama/dioramaControllerMapping.ts}
  * 冒頭コメント参照。
  */
+import { trySetPointerCapture } from "../pointerCapture";
 import type { StickAxes } from "./dioramaControllerMapping";
 
 /** 仮想ジョイスティックの外径・つまみ径[px]。 */
@@ -196,9 +197,9 @@ const createJoystick = (): {
     const onPointerDown = (event: PointerEvent): void => {
         if (activePointerId !== null) return;
         activePointerId = event.pointerId;
-        // jsdom（テスト環境）は `setPointerCapture` を実装していないため任意呼び出しにする
-        // （実ブラウザでは、ジョイスティック外へ指が出てもドラッグを継続するために必要）。
-        outer.setPointerCapture?.(event.pointerId);
+        // ジョイスティック外へ指が出てもドラッグを継続するために必要。合成イベントでは
+        // 設定に失敗するが、その場合もキャプチャなしで処理を続ける。
+        trySetPointerCapture(outer, event.pointerId);
         updateFromClientPoint(event.clientX, event.clientY);
     };
     const onPointerMove = (event: PointerEvent): void => {
@@ -260,8 +261,8 @@ const bindHoldButton = (
         // ジョイスティックと同様、ポインタキャプチャで固定する。ボタン外へ指が
         // 出た状態で離しても pointerup/pointercancel を確実にこのボタンで受け取れる
         // ようにし、「押しっぱなし」のまま解除漏れになるのを防ぐ。
-        // jsdom（テスト環境）は `setPointerCapture` 未実装のため任意呼び出しにする。
-        button.setPointerCapture?.(pointerId);
+        // 合成イベントでは設定に失敗するが、その場合もキャプチャなしで処理を続ける。
+        trySetPointerCapture(button, pointerId);
         onActiveChange(true);
     });
     const onPointerEnd = (event: PointerEvent): void => {
