@@ -1,4 +1,5 @@
 import { parseConfig } from "./config.ts";
+import { CameraOrientationEstimator } from "./gimbal/cameraOrientationEstimator.ts";
 import { MavlinkDecoder } from "./mavlink/decoder.ts";
 import type { InfoMessage } from "./mavlink/messages.ts";
 import { SourceFilter } from "./mavlink/sourceFilter.ts";
@@ -36,11 +37,19 @@ async function main(): Promise<void> {
     const config = parseConfig(process.env);
     const filter = new SourceFilter(config.filter);
     const counts = { attitude: 0, globalPosition: 0, gimbalDeviceAttitude: 0 };
+    const camera = new CameraOrientationEstimator({
+        gimbalTimeoutMs: config.gimbalTimeoutMs,
+    });
 
     const decoder = new MavlinkDecoder({
         onTelemetry: (message) => {
             if (!filter.accept(message)) return;
             counts[message.type] += 1;
+            if (message.type === "attitude") {
+                camera.updateAttitude(message, performance.now());
+            } else if (message.type === "gimbalDeviceAttitude") {
+                camera.updateGimbal(message, performance.now());
+            }
         },
         onInfo: createInfoLogger(),
     });
@@ -62,8 +71,10 @@ async function main(): Promise<void> {
 
     let lastCrcErrors = 0;
     const statsTimer = setInterval(() => {
+        const cameraSource =
+            camera.orientationAt(performance.now())?.source ?? "none";
         console.info(
-            `[mavlink] received in last ${STATS_INTERVAL_MS} ms: attitude=${counts.attitude} globalPosition=${counts.globalPosition} gimbalDeviceAttitude=${counts.gimbalDeviceAttitude} crcErrors=${decoder.crcErrorCount - lastCrcErrors}`,
+            `[mavlink] received in last ${STATS_INTERVAL_MS} ms: attitude=${counts.attitude} globalPosition=${counts.globalPosition} gimbalDeviceAttitude=${counts.gimbalDeviceAttitude} crcErrors=${decoder.crcErrorCount - lastCrcErrors} camera=${cameraSource}`,
         );
         lastCrcErrors = decoder.crcErrorCount;
         counts.attitude = 0;

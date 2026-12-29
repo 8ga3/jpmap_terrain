@@ -15,6 +15,12 @@ import type {
 /** `GLOBAL_POSITION_INT.hdg` の「不明」を表す値（UINT16_MAX）。 */
 const HEADING_UNKNOWN = 0xffff;
 
+/**
+ * `GIMBAL_DEVICE_ATTITUDE_STATUS` の、拡張フィールドを除いた長さ。
+ * ペイロードがこれ以下なら、送信元は拡張フィールドを送っていない。
+ */
+const GIMBAL_BASE_PAYLOAD_LENGTH = 40;
+
 /** ログ出力のみに使うメッセージ。 */
 const INFO_MESSAGES: MavLinkDataConstructor<MavLinkData>[] = [
     common.GimbalManagerInformation,
@@ -78,6 +84,12 @@ function toTelemetry(frame: MavlinkFrame): TelemetryMessage | null {
         }
         case common.GimbalDeviceAttitudeStatus.MSG_ID: {
             const m = deserialize(frame, common.GimbalDeviceAttitudeStatus);
+            // 拡張フィールドがないと、展開した値は 0 になる。`delta_yaw` の 0 は
+            // 「機首が真北」という有効な値なので、区別できるよう不明（NaN）にする。
+            // 拡張フィールドがすべて 0 で切り詰められた場合も不明として扱うが、
+            // そのときは機体姿勢のヨーで代用され、ほぼ同じ結果になる。
+            const hasExtension =
+                frame.payload.length > GIMBAL_BASE_PAYLOAD_LENGTH;
             return {
                 type: "gimbalDeviceAttitude",
                 source,
@@ -90,8 +102,10 @@ function toTelemetry(frame: MavlinkFrame): TelemetryMessage | null {
                 ],
                 flags: m.flags,
                 failureFlags: m.failureFlags,
-                deltaYaw: m.deltaYaw,
-                deltaYawVelocity: m.deltaYawVelocity,
+                deltaYaw: hasExtension ? m.deltaYaw : Number.NaN,
+                deltaYawVelocity: hasExtension
+                    ? m.deltaYawVelocity
+                    : Number.NaN,
                 gimbalDeviceId: m.gimbalDeviceId,
             };
         }

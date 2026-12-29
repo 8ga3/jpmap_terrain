@@ -161,7 +161,7 @@ describe("MavlinkDecoder", () => {
         });
     });
 
-    it("拡張フィールドを持たない旧形式では、拡張フィールドが 0 になる", () => {
+    it("拡張フィールドを持たない旧形式では、delta_yaw を不明（NaN）にする", () => {
         const [message] = decode(
             encodeFrame({
                 msgId: 285,
@@ -177,8 +177,8 @@ describe("MavlinkDecoder", () => {
         expect(message).toMatchObject({
             q: [1, 0, 0, 0],
             flags: 0x000c,
-            deltaYaw: 0,
-            deltaYawVelocity: 0,
+            deltaYaw: Number.NaN,
+            deltaYawVelocity: Number.NaN,
             gimbalDeviceId: 0,
         });
     });
