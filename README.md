@@ -138,6 +138,16 @@ npm start
 
 各デモの詳細仕様・追加方針は [spec/demos.md](spec/demos.md) を参照してください。
 
+## FPV 配信（MAVLink 連動）
+
+ドローンの MAVLink テレメトリ（位置・機体姿勢・ジンバル姿勢）を受け取り、機体のカメラから見える地形を描きます。映像は、ブラウザで見るほか、RTSP で配信して VLC や QGroundControl で見ることができます。
+
+![ArduPilot SITL の機体の動きとジンバルの向きに合わせて、河口湖と富士山の地形が動く様子](docs/images/fpv.gif)
+
+ArduPilot SITL の機体を飛ばしたときの表示ページ（約 3 倍速）。出典: 国土地理院（地理院タイル）
+
+サーバーが必要なため、デモポータルには含めていません。リポジトリを clone して、ローカルで起動します。起動手順・SITL での試し方・RTSP 配信は [server/README.md](server/README.md) を参照してください。
+
 ## 実行モード（WebGPU / WebGL2）
 
 `engine` クエリパラメータでエンジンを切り替えられます。
