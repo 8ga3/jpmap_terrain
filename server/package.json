@@ -10,9 +10,13 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "node-mavlink": "^2.3.0"
+    "node-mavlink": "^2.3.0",
+    "ws": "^8.23.4"
   },
   "engines": {
     "node": ">=24.11.0"
+  },
+  "devDependencies": {
+    "@types/ws": "^8.18.2"
   }
 }

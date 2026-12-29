@@ -2,7 +2,7 @@
 
 ドローンの MAVLink テレメトリを受信する Node.js アプリケーション。仕様は [spec/fpv-server.md](../spec/fpv-server.md)。
 
-現在実装しているのは、MAVLink の受信と、カメラの向き（ジンバル姿勢）の計算まで。ブラウザへの転送と映像配信は未実装。
+現在実装しているのは、MAVLink の受信、カメラの向き（ジンバル姿勢）の計算、WebSocket でのブラウザへの転送まで。受け取って描画するページと映像配信は未実装。
 
 ## 起動
 
@@ -24,6 +24,17 @@ FPV_MAVLINK_TRANSPORT=tcp FPV_MAVLINK_HOST=127.0.0.1 FPV_MAVLINK_PORT=5760 npm s
 ```
 
 サーバーは受信するだけで、ストリームの要求を送らない。TCP で直接つないでも、機体側が何も配信しない設定なら受信数は 0 のままになる。その場合は機体側の配信レートを設定するか、MAVProxy の `--out` などで中継した先を受信する。SITL での手順は下の「SITL での検証」。
+
+### 位置・姿勢の受け取り（WebSocket）
+
+機体の位置・姿勢とカメラの向きを、WebSocket（既定は `ws://127.0.0.1:18765`）で 30 Hz で送る。形式は [spec/fpv-server.md](../spec/fpv-server.md) の「ブラウザへの転送（WebSocket）」。
+
+```shell
+# 届いている内容を見る（Node.js 22 以降）
+node -e 'new WebSocket("ws://127.0.0.1:18765").onmessage = (e) => console.log(e.data)'
+```
+
+ブラウザからは、localhost で開いたページだけが接続できる。ほかのページから接続するときは `FPV_WS_ALLOWED_ORIGINS` にそのページのオリジンを指定する。
 
 設定できる環境変数の一覧は [spec/fpv-server.md](../spec/fpv-server.md) の「設定（環境変数）」。
 
@@ -85,7 +96,7 @@ Docker Desktop（macOS）では、`host.docker.internal` 宛ての送信はホ�
 [mavlink] tracking vehicle: system 1
 [mavlink] tracking gimbal: component 1, gimbal_device_id 1
 [gimbal] using gimbal attitude for camera
-[mavlink] received in last 5000 ms: attitude=50 globalPosition=50 gimbalDeviceAttitude=50 crcErrors=0 camera=gimbal
+[mavlink] received in last 5000 ms: attitude=50 globalPosition=50 gimbalDeviceAttitude=50 crcErrors=0 camera=gimbal streamClients=0
 ```
 
 Linux の Docker Engine では、`host.docker.internal` はホストのブリッジ側のアドレス（`host-gateway`）を指すため、`127.0.0.1` では受信できないはず（未検証）。その場合は `FPV_MAVLINK_HOST` にブリッジ側のアドレスか `0.0.0.0` を指定する。
