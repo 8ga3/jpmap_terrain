@@ -75,7 +75,7 @@ FPV サーバーの `FPV_WS_PORT` を変えたときは、`ws` で接続先を�
 
 機体のカメラから見える地形の映像を、H.264 にして RTSP で配信する。仮想ディスプレイ（Xvfb）上のブラウザ（Chromium）で表示ページを開き、その画面を GStreamer で取り込んでエンコードする。Linux 用で、Docker の構成（[docker/fpv/](../docker/fpv/)）で動かす。GPU は使わない（描画は SwiftShader、エンコードは `x264enc`）。
 
-### 起動
+### 映像配信の起動
 
 ```shell
 cd docker/fpv
@@ -134,7 +134,7 @@ docker compose down
 
 SITL の機体を QGroundControl（QGC）で飛ばしながら、その映像を QGC の画面に出す手順。QGC 5.1（macOS）、ArduPilot 4.7 の SITL（[ardupilot_sitl_docker](https://github.com/8ga3/ardupilot_sitl_docker)）、Colima の組み合わせで確かめた。
 
-1. FPV のコンテナを起動する（上の「起動」）。
+1. FPV のコンテナを起動する（上の「映像配信の起動」）。
 2. SITL のコンテナを起動し、FPV のネットワークにつなぐ。
 
    ```shell
@@ -214,7 +214,8 @@ GPU で描画もさせるときは、`FPV_BROWSER_GL=gpu` を `compose.yaml` の
 
 - RTSP には認証も暗号化もない。接続できれば、誰でも映像（機体が見ている場所）を見られる。
 - `compose.yaml` は、RTSP（8554/tcp）と MAVLink（14550/udp）を `127.0.0.1` に割り当てるため、既定ではこのマシンからしか使えない。ほかのマシンから再生するときは、信頼できるネットワークに限って、`ports` の `127.0.0.1:` を外す。
-- 映像（RTP）は、RTSP と同じ TCP 接続で送る（RTP over RTSP）。使うポートは 8554/tcp の 1 つだけ。UDP での受信を求めたプレーヤーには対応していないと答えるため、VLC や ffmpeg は設定なしで TCP に切り替わる。UDP でも送るには `FPV_RTSP_TRANSPORT=any` を指定するが、UDP のポートはその都度決まるため、Docker のポートの割り当てを通しては届かない。
+- 映像（RTP）は、RTSP と同じ TCP 接続で送る（RTP over RTSP）。使うポートは 8554/tcp の 1 つだけ。UDP での受信を求めたプレーヤーには対応していないと答えるため、VLC や ffmpeg は設定なしで TCP に切り替わる。
+- UDP でも送るには `FPV_RTSP_TRANSPORT=any` を指定するが、UDP のポートはその都度決まるため、Docker のポートの割り当てを通しては届かない。
 - ブラウザは、コンテナの中で Chromium のサンドボックスなし（`--no-sandbox`）で動かす。開くのは、同じコンテナで配信する表示ページと地理院タイルだけ。コンテナは root ではないユーザーで動かす。
 
 ### 映像に映る地図の取り扱い
@@ -281,7 +282,9 @@ docker exec -it ardupilot-sitl \
 - 起動時に MAVProxy が `Failed to load module: No module named 'gimbal'` を出すが、受信には影響しない。
 - `params/gimbal-solo.parm` がないと言われる場合は、イメージが古い。`ardupilot_sitl_docker` を更新してビルドし直す。
 
-`-M` と `MNT1_TYPE 2` の代わりに `--add-param-file=Tools/autotest/default_params/copter-gimbal.parm`（サーボジンバル、`MNT1_TYPE 1`）でもジンバル姿勢は届くが、ロール・ピッチが機体に対する角度で届く（「実測結果」を参照）。この構成では、FPV サーバーを `FPV_GIMBAL_ROLL_PITCH_FRAME=vehicle` を付けて起動する。付けないと、機体が傾いている間は映像の向きがずれる。Solo ジンバルでは付けない（付けると逆にずれる）。
+`-M` と `MNT1_TYPE 2` の代わりに `--add-param-file=Tools/autotest/default_params/copter-gimbal.parm`（サーボジンバル、`MNT1_TYPE 1`）でもジンバル姿勢は届くが、ロール・ピッチが機体に対する角度で届く（「実測結果」を参照）。
+
+この構成では、FPV サーバーを `FPV_GIMBAL_ROLL_PITCH_FRAME=vehicle` を付けて起動する。付けないと、機体が傾いている間は映像の向きがずれる。Solo ジンバルでは付けない（付けると逆にずれる）。
 
 ### 3. FPV サーバーを起動する
 
@@ -313,7 +316,12 @@ QGroundControl のジンバル操作か、`MAV_CMD_DO_GIMBAL_MANAGER_PITCHYAW`�
 
 `sim_vehicle.py` に `--no-mavproxy` を付けると、SITL の TCP ポート（5760）だけが開く。この場合の注意:
 
-- `ardupilot_sitl_docker` の `compose.yaml` はポートを公開していない。ホストからつなぐには、同梱のサンプルを `compose.override.yaml` としてコピーしてから、コンテナを起動する（`cp compose.override.tcp.example.yaml compose.override.yaml`）。5760 が `127.0.0.1` に公開される。
+- `ardupilot_sitl_docker` の `compose.yaml` はポートを公開していない。ホストからつなぐには、同梱のサンプルを `compose.override.yaml` としてコピーしてから、コンテナを起動する。5760 が `127.0.0.1` に公開される。
+
+  ```shell
+  cp compose.override.tcp.example.yaml compose.override.yaml
+  ```
+
 - SITL は、5760 に接続されるまで起動を待つ。
 - 配信レートのパラメータを設定しないと、`HEARTBEAT` しか届かない。追加のパラメータファイルに次の 3 つを書くと、`ATTITUDE` / `GLOBAL_POSITION_INT` / `GIMBAL_DEVICE_ATTITUDE_STATUS` がその値（Hz）で届く（3 つとも 10 にして確かめた）。
 
@@ -363,4 +371,6 @@ npm run test:unit
 
 このディレクトリのコードはリポジトリと同じ Apache-2.0。
 
-MAVLink のパースに [node-mavlink](https://github.com/ArduPilot/node-mavlink)（LGPL）を使っている。`node-mavlink` は改変せず、npm の依存関係として実行時に読み込むだけで、このリポジトリにはコードを含めていない。サーバーを `node_modules` ごと（Docker イメージなどで）再配布する場合は、LGPL の条件（ライセンス文の同梱、利用者が `node-mavlink` を差し替えられること）を満たす必要がある。
+MAVLink のパースに [node-mavlink](https://github.com/ArduPilot/node-mavlink)（LGPL）を使っている。`node-mavlink` は改変せず、npm の依存関係として実行時に読み込むだけで、このリポジトリにはコードを含めていない。
+
+サーバーを `node_modules` ごと（Docker イメージなどで）再配布する場合は、LGPL の条件（ライセンス文の同梱、利用者が `node-mavlink` を差し替えられること）を満たす必要がある。
