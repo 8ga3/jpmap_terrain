@@ -15,7 +15,10 @@ export default mergeConfig(
     defineConfig({
         root: import.meta.dirname,
         test: {
-            include: ["tests/**/*.unit.spec.ts"],
+            include: [
+                "tests/**/*.unit.spec.ts",
+                "server/tests/**/*.unit.spec.ts",
+            ],
             // 既定値は node。`@vitest-environment jsdom` pragma を付与した
             // ファイルのみ jsdom で実行する。
             environment: "node",

@@ -1,0 +1,18 @@
+{
+    "compilerOptions": {
+        "module": "nodenext",
+        "target": "es2023",
+        "strict": true,
+        "noImplicitReturns": true,
+        "types": ["node"],
+        "skipLibCheck": true,
+        // Node.js の型除去（type stripping）で `.ts` を直接実行するため、ビルド工程を持たない。
+        // 型除去で消せない構文（enum / namespace / パラメータプロパティ）を禁止し、
+        // 相対 import は実行時と同じ `.ts` 拡張子で書く。
+        "noEmit": true,
+        "allowImportingTsExtensions": true,
+        "erasableSyntaxOnly": true,
+        "verbatimModuleSyntax": true
+    },
+    "include": ["src/**/*", "tests/**/*"]
+}

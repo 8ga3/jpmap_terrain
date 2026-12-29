@@ -26,6 +26,9 @@
   },
   "type": "module",
   "sideEffects": false,
+  "workspaces": [
+    "server"
+  ],
   "exports": {
     ".": {
       "types": "./dist/index.d.mts",
@@ -53,7 +56,7 @@
     "check:agent-docs": "node scripts/checkAgentDocs.mjs",
     "check:dist-imports": "node scripts/checkDistImports.mjs",
     "check:tool-versions": "node scripts/checkToolVersions.mjs",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && npm run typecheck --workspace server",
     "test:visuals": "npx playwright test",
     "test:visuals:update": "npx playwright test --update-snapshots=all",
     "test:unit": "vitest run",
