@@ -14,6 +14,7 @@ describe("parseConfig", () => {
                 gimbalDeviceId: undefined,
             },
             gimbalTimeoutMs: 1000,
+            gimbalRollPitchFrame: "earth",
         });
     });
 
@@ -35,6 +36,7 @@ describe("parseConfig", () => {
                 FPV_GIMBAL_COMPONENT_ID: "154",
                 FPV_GIMBAL_DEVICE_ID: "0",
                 FPV_GIMBAL_TIMEOUT_MS: "2500",
+                FPV_GIMBAL_ROLL_PITCH_FRAME: "vehicle",
             }),
         ).toEqual({
             transport: "udp",
@@ -47,6 +49,7 @@ describe("parseConfig", () => {
                 gimbalDeviceId: 0,
             },
             gimbalTimeoutMs: 2500,
+            gimbalRollPitchFrame: "vehicle",
         });
     });
 
@@ -60,6 +63,7 @@ describe("parseConfig", () => {
         ["FPV_GIMBAL_COMPONENT_ID", "1.5"],
         ["FPV_GIMBAL_DEVICE_ID", "7"],
         ["FPV_GIMBAL_TIMEOUT_MS", "199"],
+        ["FPV_GIMBAL_ROLL_PITCH_FRAME", "body"],
     ])("%s=%s は変数名を含むエラーになる", (name, value) => {
         expect(() => parseConfig({ [name]: value })).toThrow(name);
     });

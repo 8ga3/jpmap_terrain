@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
     extrapolate,
     resolveGimbalAttitude,
+    type VehicleAttitude,
     type VehicleHeading,
 } from "../src/gimbal/gimbalOrientation.ts";
 import { resolveYawFrame } from "../src/gimbal/yawFrame.ts";
@@ -314,5 +315,107 @@ describe("角速度と外挿", () => {
             null,
         );
         expectDirection(withoutVehicle, 60, 0);
+    });
+});
+
+describe("resolveGimbalAttitude: ロール・ピッチが機体基準のジンバル", () => {
+    const vehicleAttitude = (
+        rollDeg: number,
+        pitchDeg: number,
+        yawDeg: number,
+        angularVelocity: [number, number, number] = [0, 0, 0],
+    ): VehicleAttitude => ({
+        q: fromEuler(rollDeg * DEG, pitchDeg * DEG, yawDeg * DEG),
+        angularVelocity,
+    });
+    const resolve = (
+        overrides: Partial<GimbalDeviceAttitudeMessage>,
+        attitude: VehicleAttitude | null,
+        vehicle: VehicleHeading | null = heading(0),
+    ) =>
+        resolveGimbalAttitude(
+            gimbalMessage({ flags: IN_VEHICLE, ...overrides }),
+            vehicle,
+            { rollPitchFrame: "vehicle", vehicleAttitude: attitude },
+        );
+    const sampleOf = (...args: Parameters<typeof resolve>) => {
+        const result = resolve(...args);
+        if (!result.ok) throw new Error(`rejected: ${result.reason}`);
+        return result.sample;
+    };
+
+    it("正面を向いたジンバルは、機体のピッチと機首方位に従う", () => {
+        const { q } = sampleOf({}, vehicleAttitude(0, -30, 45));
+        expectDirection(forwardOf(q), 45, -30);
+    });
+
+    it("右を向いたジンバルは、機体のロールのぶんだけ視線が下がる", () => {
+        const { q } = sampleOf(
+            { q: [...fromEuler(0, 0, 90 * DEG)] },
+            vehicleAttitude(20, 0, 0),
+        );
+        expectDirection(forwardOf(q), 90, -20);
+    });
+
+    it("機体が水平なら、水平基準として扱った結果と同じになる", () => {
+        const message: Partial<GimbalDeviceAttitudeMessage> = {
+            flags: IN_VEHICLE,
+            q: [...fromEuler(0, -30 * DEG, 60 * DEG)],
+        };
+        const { q } = sampleOf(message, vehicleAttitude(0, 0, 100));
+        expectDirection(forwardOf(q), 160, -30);
+        expectDirection(forwardAt(message, 0, heading(100)), 160, -30);
+    });
+
+    it("delta_yaw は使わず、機体姿勢を使う", () => {
+        const { q } = sampleOf(
+            { deltaYaw: 90 * DEG },
+            vehicleAttitude(0, 0, 10),
+        );
+        expectDirection(forwardOf(q), 10, 0);
+    });
+
+    it("機体姿勢が分からなければ使えない", () => {
+        expect(resolve({}, null)).toEqual({
+            ok: false,
+            reason: "unknownHeading",
+        });
+    });
+
+    it("ヨーが北基準で届く更新には適用しない", () => {
+        const { q } = sampleOf(
+            { flags: IN_EARTH, q: [...fromEuler(0, 0, 120 * DEG)] },
+            vehicleAttitude(0, -30, 45),
+        );
+        expectDirection(forwardOf(q), 120, 0);
+    });
+
+    it("角速度は機体の軸から NED の軸へ回し、機体の角速度を足す", () => {
+        // 機首が東向き: 機体の x 軸（前）は NED の東
+        const { angularVelocity } = sampleOf(
+            { angularVelocity: [1, 0, 0] },
+            vehicleAttitude(0, 0, 90, [0, 0, 0.5]),
+        );
+        expect(angularVelocity?.[0]).toBeCloseTo(0, 9);
+        expect(angularVelocity?.[1]).toBeCloseTo(1, 9);
+        expect(angularVelocity?.[2]).toBeCloseTo(0.5, 9);
+    });
+
+    it("角速度が分からないときのヨーの変化率は、水平基準のジンバルと同じ", () => {
+        const unknown: [number, number, number] = [NaN, NaN, NaN];
+        const attitude = vehicleAttitude(0, 0, 90);
+        const follow = sampleOf(
+            { angularVelocity: unknown },
+            attitude,
+            heading(90, 30),
+        );
+        expect(follow.angularVelocity).toBeNull();
+        expect(follow.fallbackYawRate).toBeCloseTo(30 * DEG, 9);
+        const lock = sampleOf(
+            { angularVelocity: unknown, flags: IN_VEHICLE | YAW_LOCK },
+            attitude,
+            heading(90, 30),
+        );
+        expect(lock.fallbackYawRate).toBe(0);
     });
 });

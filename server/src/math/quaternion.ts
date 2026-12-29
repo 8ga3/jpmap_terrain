@@ -52,6 +52,18 @@ export function conjugate(q: Quat): Quat {
     return [q[0], -q[1], -q[2], -q[3]];
 }
 
+/** ベクトルを q で回す（v' = q v q⁻¹）。 */
+export function rotate(
+    q: Quat,
+    v: readonly [number, number, number],
+): [number, number, number] {
+    const [, x, y, z] = multiply(
+        multiply(q, [0, v[0], v[1], v[2]]),
+        conjugate(q),
+    );
+    return [x, y, z];
+}
+
 /** ヨー（z 軸まわりの角度、rad）を取り出す。`fromEuler` の逆。 */
 export function yawOf(q: Quat): number {
     const [w, x, y, z] = q;

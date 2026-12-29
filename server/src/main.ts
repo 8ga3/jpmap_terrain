@@ -39,6 +39,7 @@ async function main(): Promise<void> {
     const counts = { attitude: 0, globalPosition: 0, gimbalDeviceAttitude: 0 };
     const camera = new CameraOrientationEstimator({
         gimbalTimeoutMs: config.gimbalTimeoutMs,
+        gimbalRollPitchFrame: config.gimbalRollPitchFrame,
     });
 
     const decoder = new MavlinkDecoder({

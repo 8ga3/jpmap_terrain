@@ -102,6 +102,21 @@ describe("CameraOrientationEstimator", () => {
         expectHeading(estimator, 5900, "gimbal", 110);
     });
 
+    it("gimbalRollPitchFrame が vehicle なら、機首方位基準のジンバル姿勢に機体のロール・ピッチも掛ける", () => {
+        const forward = gimbalMessage({ timeBootMs: 1000, flags: IN_VEHICLE });
+        const earth = new CameraOrientationEstimator();
+        earth.updateAttitude(attitude(0, -30, 45), 5000);
+        earth.updateGimbal(forward, 5000);
+        expectHeading(earth, 5000, "gimbal", 45, 0);
+
+        const vehicle = new CameraOrientationEstimator({
+            gimbalRollPitchFrame: "vehicle",
+        });
+        vehicle.updateAttitude(attitude(0, -30, 45), 5000);
+        vehicle.updateGimbal(forward, 5000);
+        expectHeading(vehicle, 5000, "gimbal", 45, -30);
+    });
+
     it("ジンバル姿勢が一定時間届かなければ機体姿勢へフォールバックし、届けば戻る", () => {
         const estimator = new CameraOrientationEstimator({
             gimbalTimeoutMs: 1000,

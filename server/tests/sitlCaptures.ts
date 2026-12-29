@@ -24,6 +24,8 @@ export interface SitlCaptureSet {
     soloYawLock: SitlCapture;
     /** サーボジンバル（`MNT1_TYPE 1`）。ヨーは機首方位に追従。機体は北向きで機首を 30° 下げている */
     servoFollow: SitlCapture;
+    /** サーボジンバル（`MNT1_TYPE 1`）。ヨーロック。機体は東向きで機首を 30° 下げている */
+    servoYawLock: SitlCapture;
 }
 
 export const SITL_CAPTURES: SitlCaptureSet[] = [
@@ -50,6 +52,13 @@ export const SITL_CAPTURES: SitlCaptureSet[] = [
                 "fd1c0000ac0101210000cd12010022543015c1e15053ce5e00000e4e0000ae0300000000838c1e4c",
             gimbal: "fd310000bf01011d0100cd120100fe88523f6ed5823e4d31073bd21e023f0000c07f0000c07f0000c07f000000002c0000000000c07f0000c07f0194c4",
         },
+        servoYawLock: {
+            attitude:
+                "fd1c00003601011e0000839b0100b8c2e03acefa05bf21b1c83fad8271ba6bce9dba8ab8653a076b",
+            globalPosition:
+                "fd1c0000370101210000839b0100696f3015bfe85053c45e00000a4e000000004103000017233e4b",
+            gimbal: "fd3100004a01011d0100839b0100dfcc743f664f0abe347e31b935dd84be0000c07f0000c07f0000c07f000000003c0000000000c07f0000c07f01c6d4",
+        },
     },
     {
         version: "ArduCopter V4.7.3",
@@ -73,6 +82,13 @@ export const SITL_CAPTURES: SitlCaptureSet[] = [
             globalPosition:
                 "fd1c00009401012100007c1a020011533015c1e15053d85e0000164e00009c0300000000818c2330",
             gimbal: "fd310000a701011d01007c1a0200718f523f45b4823ed5de0f3bae1c023f0000c07f0000c07f0000c07f000000002c0000000000c07f0000c07f01d014",
+        },
+        servoYawLock: {
+            attitude:
+                "fd1c00008001011e0000529e02002b45283ba30506bf8b2ec93f0866843a00454cb75cc9cd3956b7",
+            globalPosition:
+                "fd1c0000810101210000529e0200e072301560eb5053ce5e0000124e0000fdff890300002d236b89",
+            gimbal: "fd3100009401011d0100529e0200029e743f24b80bbe89e83ab932d785be0000c07f0000c07f0000c07f000000003c0000000000c07f0000c07f012c1f",
         },
     },
 ];

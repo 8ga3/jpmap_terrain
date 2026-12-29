@@ -4,6 +4,7 @@ import {
     fromRotationVector,
     multiply,
     type Quat,
+    rotate,
     toRotationVector,
     yawOf,
 } from "../math/quaternion.ts";
@@ -14,7 +15,9 @@ import type {
 import {
     extrapolate,
     type GimbalRejectReason,
+    type RollPitchFrame,
     resolveGimbalAttitude,
+    type VehicleAttitude,
     type VehicleHeading,
 } from "./gimbalOrientation.ts";
 import { SequenceGuard } from "./sequenceGuard.ts";
@@ -37,6 +40,11 @@ export interface CameraOrientationEstimatorOptions {
      * 最後の角速度のまま回り続けないようにする。
      */
     maxExtrapolationMs?: number;
+    /**
+     * ジンバル姿勢のロール・ピッチの基準（既定: earth）。vehicle にすると、
+     * 機首方位基準で届くジンバル姿勢を、機体に対する姿勢として扱う。
+     */
+    gimbalRollPitchFrame?: RollPitchFrame;
 }
 
 /**
@@ -84,6 +92,7 @@ export class CameraOrientationEstimator {
     private readonly gimbalTimeoutMs: number;
     private readonly attitudeTimeoutMs: number;
     private readonly maxExtrapolationMs: number;
+    private readonly gimbalRollPitchFrame: RollPitchFrame;
     private attitude: {
         message: AttitudeMessage;
         receivedAtMs: number;
@@ -109,6 +118,7 @@ export class CameraOrientationEstimator {
         this.gimbalTimeoutMs = options.gimbalTimeoutMs ?? 1000;
         this.attitudeTimeoutMs = options.attitudeTimeoutMs ?? 3000;
         this.maxExtrapolationMs = options.maxExtrapolationMs ?? 300;
+        this.gimbalRollPitchFrame = options.gimbalRollPitchFrame ?? "earth";
     }
 
     /**
@@ -138,6 +148,12 @@ export class CameraOrientationEstimator {
         const result = resolveGimbalAttitude(
             message,
             this.vehicleHeadingAt(nowMs),
+            this.gimbalRollPitchFrame === "vehicle"
+                ? {
+                      rollPitchFrame: "vehicle",
+                      vehicleAttitude: this.vehicleAttitudeAt(nowMs),
+                  }
+                : {},
         );
         if (!result.ok) {
             // 同じ理由が続く間は、最初の 1 回だけ警告する（5〜10 Hz で届くため）。
@@ -260,6 +276,26 @@ export class CameraOrientationEstimator {
                   cosPitch
                 : 0;
         return { yaw: yawOf(q), yawRate };
+    }
+
+    /**
+     * 時刻 `nowMs` の機体姿勢と、NED の軸で表した角速度。機体姿勢がなければ null。
+     * 機体姿勢を外挿していない間（角速度が使えない、または外挿を止めている）は、
+     * 角速度を 0 とする。
+     */
+    private vehicleAttitudeAt(nowMs: number): VehicleAttitude | null {
+        const q = this.vehicleOrientationAt(nowMs);
+        if (!q || !this.attitude) return null;
+        const { rollSpeed, pitchSpeed, yawSpeed } = this.attitude.message;
+        const extrapolating =
+            hasUsableRates(this.attitude.message) &&
+            nowMs - this.attitude.receivedAtMs <= this.maxExtrapolationMs;
+        return {
+            q,
+            angularVelocity: extrapolating
+                ? rotate(q, [rollSpeed, pitchSpeed, yawSpeed])
+                : [0, 0, 0],
+        };
     }
 
     /**
