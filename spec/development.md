@@ -127,6 +127,8 @@ npm run test:visuals
 
 `server/` は npm workspace で、依存関係はルートの `npm install` / `npm ci` でまとめて入る。`npm run lint` / `npm run typecheck` / `npm run test:unit` は `server/` も対象にする。
 
+`npm run lint` は、Biome に加えて `check:*` のスクリプトを実行する。Markdown の書式は `npm run check:markdown`（markdownlint、設定は `.markdownlint-cli2.jsonc`）で検査し、警告が 1 件でもあると失敗する。コミット時（lint-staged）にも、ステージした Markdown を検査する。
+
 `server/` に依存を追加するときは `npm install <pkg> --workspace server` を使う（`package-lock.json` はルートの 1 つだけ）。
 
 Visual Regression Test の基準更新が必要な場合:
