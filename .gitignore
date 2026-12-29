@@ -8,3 +8,4 @@ dist
 /playwright/.cache/
 /.tile-cache/
 /.tmp/
+/docker/fpv/.env
