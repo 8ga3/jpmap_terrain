@@ -14,6 +14,19 @@ export interface ServerConfig {
     gimbalTimeoutMs: number;
     /** ジンバル姿勢のロール・ピッチの基準。 */
     gimbalRollPitchFrame: RollPitchFrame;
+    /** ブラウザへ位置・姿勢を送る WebSocket。 */
+    stream: StreamConfig;
+}
+
+export interface StreamConfig {
+    /** 待ち受けるアドレス。 */
+    host: string;
+    /** 待ち受けるポート。 */
+    port: number;
+    /** 送信レート (Hz)。 */
+    rateHz: number;
+    /** 接続を許可する `Origin`（localhost のページは、指定しなくても許可する）。 */
+    allowedOrigins: string[];
 }
 
 const DEFAULT_PORT: Record<MavlinkTransport, number> = {
@@ -36,6 +49,33 @@ function parseInteger(
         );
     }
     return value;
+}
+
+/**
+ * `FPV_WS_ALLOWED_ORIGINS`（カンマ区切り）を読む。`*` か、`http://host:port` の形の
+ * オリジン（パスなし）だけを受け付ける。
+ */
+function parseOrigins(env: NodeJS.ProcessEnv): string[] {
+    const name = "FPV_WS_ALLOWED_ORIGINS";
+    const origins = (env[name] ?? "")
+        .split(",")
+        .map((value) => value.trim())
+        .filter((value) => value !== "");
+    for (const origin of origins) {
+        if (origin === "*") continue;
+        let normalized: string | null = null;
+        try {
+            normalized = new URL(origin).origin;
+        } catch {
+            // 下でまとめてエラーにする
+        }
+        if (normalized !== origin) {
+            throw new Error(
+                `${name} must be a comma-separated list of origins such as "http://example.com:8080", or "*": "${origin}"`,
+            );
+        }
+    }
+    return origins;
 }
 
 /**
@@ -82,5 +122,11 @@ export function parseConfig(env: NodeJS.ProcessEnv): ServerConfig {
         gimbalTimeoutMs:
             parseInteger(env, "FPV_GIMBAL_TIMEOUT_MS", 200, 60000) ?? 1000,
         gimbalRollPitchFrame,
+        stream: {
+            host: env.FPV_WS_HOST || "127.0.0.1",
+            port: parseInteger(env, "FPV_WS_PORT", 1, 65535) ?? 18765,
+            rateHz: parseInteger(env, "FPV_WS_RATE_HZ", 1, 120) ?? 30,
+            allowedOrigins: parseOrigins(env),
+        },
     };
 }

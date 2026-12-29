@@ -4,6 +4,9 @@ import { MavlinkDecoder } from "./mavlink/decoder.ts";
 import type { InfoMessage } from "./mavlink/messages.ts";
 import { SourceFilter } from "./mavlink/sourceFilter.ts";
 import { connectTcp, listenUdp } from "./mavlink/transport.ts";
+import { PositionEstimator } from "./position/positionEstimator.ts";
+import { buildPoseMessage } from "./stream/poseMessage.ts";
+import { startPoseServer } from "./stream/poseServer.ts";
 
 /** 受信状況をログへ出す間隔。 */
 const STATS_INTERVAL_MS = 5000;
@@ -42,6 +45,8 @@ async function main(): Promise<void> {
         gimbalRollPitchFrame: config.gimbalRollPitchFrame,
     });
 
+    const position = new PositionEstimator();
+
     const decoder = new MavlinkDecoder({
         onTelemetry: (message) => {
             if (!filter.accept(message)) return;
@@ -50,6 +55,8 @@ async function main(): Promise<void> {
                 camera.updateAttitude(message, performance.now());
             } else if (message.type === "gimbalDeviceAttitude") {
                 camera.updateGimbal(message, performance.now());
+            } else {
+                position.update(message, performance.now());
             }
         },
         onInfo: createInfoLogger(),
@@ -70,12 +77,31 @@ async function main(): Promise<void> {
                   onConnect: () => decoder.reset(),
               });
 
+    let poseSeq = 0;
+    const stream = await startPoseServer({
+        ...config.stream,
+        createMessage: () => {
+            poseSeq += 1;
+            return buildPoseMessage(
+                camera,
+                position,
+                performance.now(),
+                poseSeq,
+                Date.now(),
+            );
+        },
+    }).catch(async (error: unknown) => {
+        // 受信だけ動いたままプロセスが残らないようにする。
+        await transport.close();
+        throw error;
+    });
+
     let lastCrcErrors = 0;
     const statsTimer = setInterval(() => {
         const cameraSource =
             camera.orientationAt(performance.now())?.source ?? "none";
         console.info(
-            `[mavlink] received in last ${STATS_INTERVAL_MS} ms: attitude=${counts.attitude} globalPosition=${counts.globalPosition} gimbalDeviceAttitude=${counts.gimbalDeviceAttitude} crcErrors=${decoder.crcErrorCount - lastCrcErrors} camera=${cameraSource}`,
+            `[mavlink] received in last ${STATS_INTERVAL_MS} ms: attitude=${counts.attitude} globalPosition=${counts.globalPosition} gimbalDeviceAttitude=${counts.gimbalDeviceAttitude} crcErrors=${decoder.crcErrorCount - lastCrcErrors} camera=${cameraSource} streamClients=${stream.clientCount()}`,
         );
         lastCrcErrors = decoder.crcErrorCount;
         counts.attitude = 0;
@@ -85,7 +111,7 @@ async function main(): Promise<void> {
 
     const shutdown = async () => {
         clearInterval(statsTimer);
-        await transport.close();
+        await Promise.all([transport.close(), stream.close()]);
     };
     process.once("SIGINT", shutdown);
     process.once("SIGTERM", shutdown);

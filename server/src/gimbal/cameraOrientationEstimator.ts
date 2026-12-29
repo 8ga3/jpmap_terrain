@@ -302,7 +302,7 @@ export class CameraOrientationEstimator {
      * 時刻 `nowMs` の機体姿勢。`ATTITUDE` の角速度は機体軸まわりなので、
      * 姿勢の右から掛けて外挿する。届いていないか、途絶えていれば null。
      */
-    private vehicleOrientationAt(nowMs: number): Quat | null {
+    vehicleOrientationAt(nowMs: number): Quat | null {
         if (!this.attitude) return null;
         const ageMs = nowMs - this.attitude.receivedAtMs;
         if (ageMs > this.attitudeTimeoutMs) return null;
