@@ -125,7 +125,9 @@ npm run test:unit
 npm run test:visuals
 ```
 
-`server/` は npm workspace で、依存関係はルートの `npm install` / `npm ci` でまとめて入る。`npm run lint` / `npm run typecheck` / `npm run test:unit` は `server/` も対象にする。`server/` に依存を追加するときは `npm install <pkg> --workspace server` を使う（`package-lock.json` はルートの 1 つだけ）。
+`server/` は npm workspace で、依存関係はルートの `npm install` / `npm ci` でまとめて入る。`npm run lint` / `npm run typecheck` / `npm run test:unit` は `server/` も対象にする。
+
+`server/` に依存を追加するときは `npm install <pkg> --workspace server` を使う（`package-lock.json` はルートの 1 つだけ）。
 
 Visual Regression Test の基準更新が必要な場合:
 
