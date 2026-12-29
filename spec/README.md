@@ -11,6 +11,7 @@
 - Babylon.js + TypeScript によるフロントエンド実装
 - WebGPU / WebGL2 を含む描画エンジンの切り替え実行
 - Visual Regression Test / Unit Test の品質確認
+- バーチャルドローン FPV 配信サーバー（`server/`、Node.js）
 
 ## 参照ドキュメント
 
@@ -19,6 +20,7 @@
 - アーキテクチャ（C4 モデル）: `spec/architecture.md`
 - 地形表示API仕様（`JpmapTerrain`）: `spec/terrain-api.md`
 - ジオラマ表示API仕様（`JpmapDiorama`）: `spec/diorama-api.md`
+- FPV 配信サーバー仕様（`server/`）: `spec/fpv-server.md`
 - リポジトリ運用ガイド: `AGENTS.md`
 - プロジェクト概要: `README.md`
 
