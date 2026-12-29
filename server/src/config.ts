@@ -9,6 +9,8 @@ export interface ServerConfig {
     /** udp: 待ち受けるポート。tcp: 接続先のポート。 */
     port: number;
     filter: SourceFilterOptions;
+    /** ジンバル姿勢がこの時間届かなければ、機体姿勢で代用する (ms)。 */
+    gimbalTimeoutMs: number;
 }
 
 const DEFAULT_PORT: Record<MavlinkTransport, number> = {
@@ -65,5 +67,7 @@ export function parseConfig(env: NodeJS.ProcessEnv): ServerConfig {
             ),
             gimbalDeviceId: parseInteger(env, "FPV_GIMBAL_DEVICE_ID", 0, 6),
         },
+        gimbalTimeoutMs:
+            parseInteger(env, "FPV_GIMBAL_TIMEOUT_MS", 200, 60000) ?? 1000,
     };
 }

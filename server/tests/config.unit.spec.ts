@@ -13,6 +13,7 @@ describe("parseConfig", () => {
                 gimbalComponentId: undefined,
                 gimbalDeviceId: undefined,
             },
+            gimbalTimeoutMs: 1000,
         });
     });
 
@@ -33,6 +34,7 @@ describe("parseConfig", () => {
                 FPV_MAVLINK_COMPONENT_ID: "2",
                 FPV_GIMBAL_COMPONENT_ID: "154",
                 FPV_GIMBAL_DEVICE_ID: "0",
+                FPV_GIMBAL_TIMEOUT_MS: "2500",
             }),
         ).toEqual({
             transport: "udp",
@@ -44,6 +46,7 @@ describe("parseConfig", () => {
                 gimbalComponentId: 154,
                 gimbalDeviceId: 0,
             },
+            gimbalTimeoutMs: 2500,
         });
     });
 
@@ -56,6 +59,7 @@ describe("parseConfig", () => {
         ["FPV_MAVLINK_COMPONENT_ID", "0"],
         ["FPV_GIMBAL_COMPONENT_ID", "1.5"],
         ["FPV_GIMBAL_DEVICE_ID", "7"],
+        ["FPV_GIMBAL_TIMEOUT_MS", "199"],
     ])("%s=%s は変数名を含むエラーになる", (name, value) => {
         expect(() => parseConfig({ [name]: value })).toThrow(name);
     });
