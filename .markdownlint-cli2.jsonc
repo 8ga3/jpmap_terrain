@@ -8,6 +8,7 @@
     }
   },
   "gitignore": true,
-  // LICENSE.md はライセンス原文のため整形しない
-  "ignores": ["LICENSE.md"]
+  // LICENSE.md はライセンス原文のため整形しない。
+  // .claude/worktrees は別ブランチの作業ツリーで、.gitignore ではなく .git/info/exclude で除外されているため、ここで外す
+  "ignores": ["LICENSE.md", ".claude/worktrees/**"]
 }
