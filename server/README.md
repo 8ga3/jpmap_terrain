@@ -48,11 +48,9 @@ docker compose up -d --no-build
 
 ### 2. ジンバル付きの機体を起動する
 
-`-M` で SITL のジンバルシミュレータを有効にし、`MNT1_TYPE 2`（Solo ジンバル）を追加のパラメータファイルで渡す。4.6 / 4.7 とも同じ手順。
+`-M` で SITL のジンバルシミュレータを有効にし、`MNT1_TYPE 2`（Solo ジンバル）を追加のパラメータファイルで渡す。パラメータファイルは、`ardupilot_sitl_docker` のイメージに `params/gimbal-solo.parm` として入っている。4.6 / 4.7 とも同じ手順。
 
 ```shell
-docker exec ardupilot-sitl sh -c 'echo "MNT1_TYPE 2" > /tmp/gimbal.parm'
-
 docker exec -it ardupilot-sitl \
   ./Tools/autotest/sim_vehicle.py \
   -v ArduCopter \
@@ -63,7 +61,7 @@ docker exec -it ardupilot-sitl \
   --sysid=1 \
   --instance=0 \
   -M \
-  --add-param-file=/tmp/gimbal.parm \
+  --add-param-file=params/gimbal-solo.parm \
   --mavproxy-args="--out udp:host.docker.internal:14550 --out udp:host.docker.internal:14551 --streamrate 10 --state-basedir=/tmp/mavlink-sitl"
 ```
 
@@ -71,7 +69,7 @@ docker exec -it ardupilot-sitl \
 - `--out` を 2 つ書くと、MAVProxy が同じ内容を両方へ送る。上の例では 14550 を QGroundControl、14551 を FPV サーバーに使う。QGroundControl を使わないなら `--out` は 1 つでよい。
 - `--streamrate 10` は配信レート（Hz）。省略すると 4 Hz になる。`GIMBAL_DEVICE_ATTITUDE_STATUS` / `ATTITUDE` / `GLOBAL_POSITION_INT` のどれも、この値で届く。
 - 起動時に MAVProxy が `Failed to load module: No module named 'gimbal'` を出すが、受信には影響しない。
-- `/tmp/gimbal.parm` はコンテナを作り直すと消える。
+- `params/gimbal-solo.parm` がないと言われる場合は、イメージが古い。`ardupilot_sitl_docker` を更新してビルドし直す。
 
 `-M` と `MNT1_TYPE 2` の代わりに `--add-param-file=Tools/autotest/default_params/copter-gimbal.parm`（サーボジンバル、`MNT1_TYPE 1`）でもジンバル姿勢は届くが、ロール・ピッチが機体に対する角度で届くため、機体が傾いている間は映像の向きがずれる（「実測結果」を参照）。FPV の確認には Solo ジンバルを使う。
 
@@ -105,7 +103,7 @@ QGroundControl のジンバル操作か、`MAV_CMD_DO_GIMBAL_MANAGER_PITCHYAW`�
 
 `sim_vehicle.py` に `--no-mavproxy` を付けると、SITL の TCP ポート（5760）だけが開く。この場合の注意:
 
-- `ardupilot_sitl_docker` の `compose.yaml` はポートを公開していない。ホストからつなぐには、`compose.override.yaml` で `ports: ["127.0.0.1:5760:5760"]` を追加する。
+- `ardupilot_sitl_docker` の `compose.yaml` はポートを公開していない。ホストからつなぐには、同梱のサンプルを `compose.override.yaml` としてコピーしてから、コンテナを起動する（`cp compose.override.tcp.example.yaml compose.override.yaml`）。5760 が `127.0.0.1` に公開される。
 - SITL は、5760 に接続されるまで起動を待つ。
 - 配信レートのパラメータを設定しないと、`HEARTBEAT` しか届かない。追加のパラメータファイルに次の 3 つを書くと、`ATTITUDE` / `GLOBAL_POSITION_INT` / `GIMBAL_DEVICE_ATTITUDE_STATUS` がその値（Hz）で届く（3 つとも 10 にして確かめた）。
 
