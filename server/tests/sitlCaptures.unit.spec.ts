@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { resolveGimbalAttitude } from "../src/gimbal/gimbalOrientation.ts";
+import {
+    type RollPitchFrame,
+    resolveGimbalAttitude,
+} from "../src/gimbal/gimbalOrientation.ts";
 import { GIMBAL_DEVICE_FLAGS } from "../src/gimbal/yawFrame.ts";
+import { fromEuler, type Quat } from "../src/math/quaternion.ts";
 import { MavlinkDecoder } from "../src/mavlink/decoder.ts";
 import type {
     AttitudeMessage,
@@ -8,7 +12,7 @@ import type {
     GlobalPositionMessage,
     TelemetryMessage,
 } from "../src/mavlink/messages.ts";
-import { DEG, direction, forwardOf } from "./quaternionHelpers.ts";
+import { DEG, direction, forwardOf, rotate } from "./quaternionHelpers.ts";
 import { SITL_CAPTURES, type SitlCapture } from "./sitlCaptures.ts";
 
 interface Decoded {
@@ -49,15 +53,37 @@ function decode(capture: SitlCapture): Decoded {
     };
 }
 
-/** 北基準へ変換したジンバル姿勢の視線（NED のベクトル）。 */
-function resolvedForward(decoded: Decoded): [number, number, number] {
-    const result = resolveGimbalAttitude(decoded.gimbal, {
-        yaw: decoded.attitude.yaw,
-        yawRate: decoded.attitude.yawSpeed,
-    });
+/** 北基準へ変換したジンバル姿勢。 */
+function resolved(decoded: Decoded, rollPitchFrame: RollPitchFrame): Quat {
+    const { roll, pitch, yaw, yawSpeed } = decoded.attitude;
+    const result = resolveGimbalAttitude(
+        decoded.gimbal,
+        { yaw, yawRate: yawSpeed },
+        {
+            rollPitchFrame,
+            vehicleAttitude: {
+                q: fromEuler(roll, pitch, yaw),
+                angularVelocity: [0, 0, 0],
+            },
+        },
+    );
     if (!result.ok) throw new Error(`rejected: ${result.reason}`);
-    return forwardOf(result.sample.q);
+    return result.sample.q;
 }
+
+/** 北基準へ変換したジンバル姿勢の視線（NED のベクトル）。 */
+const resolvedForward = (decoded: Decoded) =>
+    forwardOf(resolved(decoded, "earth"));
+
+/** 2 つの単位ベクトルのなす角（度）。 */
+function angleBetweenDeg(a: readonly number[], b: readonly number[]): number {
+    const dot = a.reduce((sum, value, i) => sum + value * (b[i] ?? 0), 0);
+    return Math.acos(Math.min(1, Math.max(-1, dot))) / DEG;
+}
+
+/** 映像の水平線の傾き（度）。カメラの右方向が、水平からどれだけ傾いているか。 */
+const horizonTiltDeg = (q: Quat) =>
+    Math.abs(Math.asin(rotate(q, [0, 1, 0])[2])) / DEG;
 
 function expectVectorClose(
     actual: readonly number[],
@@ -130,11 +156,39 @@ describe.each(SITL_CAPTURES)("SITL の実測データ ($version)", (captures) =>
             ROLL_LOCK | PITCH_LOCK | YAW_IN_VEHICLE_FRAME,
         );
         // 指令は水平から -30° だが、機首を 30° 下げた機体に対するサーボの角度
-        // （ピッチ約 -15°）が届く。サーバーはこれを水平基準として扱うため、
-        // 機体が傾いている間は、映像の向きが実際とずれる。
+        // （ピッチ約 -15°）が届く。水平基準として扱うと、機体が傾いている間は
+        // 映像の向きが実際とずれる。
         const [w, x, y, z] = decoded.gimbal.q;
         const pitchDeg = Math.asin(2 * (w * y - z * x)) / DEG;
         expect(decoded.attitude.pitch / DEG).toBeCloseTo(-30, 0);
         expect(pitchDeg).toBeCloseTo(-14.9, 0);
     });
+
+    // 水平基準として扱ったときのずれは、視線が 15〜26°、水平線の傾きが 15〜25°。
+    // 機体基準として扱うと、それぞれ 10° 以下、3° 以下になる。0 にならないのは、
+    // サーボジンバルの安定化が近似のため（サーボが実際に向いている方向が、
+    // 指令の方向から外れている）。
+    it.each([
+        ["機首方位に追従", "servoFollow", null],
+        ["ヨーロック", "servoYawLock", 60],
+    ] as const)(
+        "サーボジンバル（%s）: 機体基準として扱うと、指令の方向に近づき、水平線の傾きが消える",
+        (_name, key, lockedHeadingDeg) => {
+            const decoded = decode(captures[key]);
+            expect(decoded.attitude.pitch / DEG).toBeCloseTo(-30, 0);
+            const headingDeg =
+                lockedHeadingDeg ?? decoded.attitude.yaw / DEG + 60;
+            const commanded = direction(headingDeg, -30);
+            const errorDeg = (q: Quat) =>
+                angleBetweenDeg(forwardOf(q), commanded);
+
+            const asEarth = resolved(decoded, "earth");
+            expect(errorDeg(asEarth)).toBeGreaterThan(14);
+            expect(horizonTiltDeg(asEarth)).toBeGreaterThan(14);
+
+            const asVehicle = resolved(decoded, "vehicle");
+            expect(errorDeg(asVehicle)).toBeLessThan(10.5);
+            expect(horizonTiltDeg(asVehicle)).toBeLessThan(3.5);
+        },
+    );
 });

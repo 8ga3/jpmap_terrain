@@ -1,3 +1,4 @@
+import type { RollPitchFrame } from "./gimbal/gimbalOrientation.ts";
 import type { SourceFilterOptions } from "./mavlink/sourceFilter.ts";
 
 export type MavlinkTransport = "udp" | "tcp";
@@ -11,6 +12,8 @@ export interface ServerConfig {
     filter: SourceFilterOptions;
     /** ジンバル姿勢がこの時間届かなければ、機体姿勢で代用する (ms)。 */
     gimbalTimeoutMs: number;
+    /** ジンバル姿勢のロール・ピッチの基準。 */
+    gimbalRollPitchFrame: RollPitchFrame;
 }
 
 const DEFAULT_PORT: Record<MavlinkTransport, number> = {
@@ -45,6 +48,15 @@ export function parseConfig(env: NodeJS.ProcessEnv): ServerConfig {
             `FPV_MAVLINK_TRANSPORT must be "udp" or "tcp": "${transport}"`,
         );
     }
+    const gimbalRollPitchFrame = env.FPV_GIMBAL_ROLL_PITCH_FRAME || "earth";
+    if (
+        gimbalRollPitchFrame !== "earth" &&
+        gimbalRollPitchFrame !== "vehicle"
+    ) {
+        throw new Error(
+            `FPV_GIMBAL_ROLL_PITCH_FRAME must be "earth" or "vehicle": "${gimbalRollPitchFrame}"`,
+        );
+    }
     return {
         transport,
         host: env.FPV_MAVLINK_HOST || "127.0.0.1",
@@ -69,5 +81,6 @@ export function parseConfig(env: NodeJS.ProcessEnv): ServerConfig {
         },
         gimbalTimeoutMs:
             parseInteger(env, "FPV_GIMBAL_TIMEOUT_MS", 200, 60000) ?? 1000,
+        gimbalRollPitchFrame,
     };
 }

@@ -71,7 +71,7 @@ docker exec -it ardupilot-sitl \
 - 起動時に MAVProxy が `Failed to load module: No module named 'gimbal'` を出すが、受信には影響しない。
 - `params/gimbal-solo.parm` がないと言われる場合は、イメージが古い。`ardupilot_sitl_docker` を更新してビルドし直す。
 
-`-M` と `MNT1_TYPE 2` の代わりに `--add-param-file=Tools/autotest/default_params/copter-gimbal.parm`（サーボジンバル、`MNT1_TYPE 1`）でもジンバル姿勢は届くが、ロール・ピッチが機体に対する角度で届くため、機体が傾いている間は映像の向きがずれる（「実測結果」を参照）。FPV の確認には Solo ジンバルを使う。
+`-M` と `MNT1_TYPE 2` の代わりに `--add-param-file=Tools/autotest/default_params/copter-gimbal.parm`（サーボジンバル、`MNT1_TYPE 1`）でもジンバル姿勢は届くが、ロール・ピッチが機体に対する角度で届く（「実測結果」を参照）。この構成では、FPV サーバーを `FPV_GIMBAL_ROLL_PITCH_FRAME=vehicle` を付けて起動する。付けないと、機体が傾いている間は映像の向きがずれる。Solo ジンバルでは付けない（付けると逆にずれる）。
 
 ### 3. FPV サーバーを起動する
 
@@ -131,7 +131,7 @@ ArduCopter V4.6.3 / V4.7.3 で同じ結果だった。
 | 配信レート | MAVProxy の `--streamrate` と同じ（既定 4 Hz、`--streamrate 10` で 10 Hz）。TCP 直結では配信レートのパラメータの値 |
 | `flags` | 機首方位に追従: `0x2c`（`ROLL_LOCK` / `PITCH_LOCK` / `YAW_IN_VEHICLE_FRAME`）。ヨーロック: `0x3c`（`YAW_LOCK` が加わる）。`YAW_IN_EARTH_FRAME` と、フレームのフラグがどちらもない状態は出なかった |
 | ヨーの基準 | 常に機首方位。ヨーロック中も、機首方位に対する角度で届く（機体の旋回に合わせて値が変わり、機首方位を足すと一定になる） |
-| ロール・ピッチの基準 | Solo ジンバル（`MNT1_TYPE 2`）: 水平基準。機体が 30° 傾いても、指令した -30° のまま。サーボジンバル（`MNT1_TYPE 1`）: 機体に対するサーボの角度。機首を 30° 下げると、ピッチ -30° の指令に対して約 -15°（ヨー 60° のとき）が届く |
+| ロール・ピッチの基準 | Solo ジンバル（`MNT1_TYPE 2`）: 水平基準。機体が 30° 傾いても、指令した -30° のまま。サーボジンバル（`MNT1_TYPE 1`）: 機体に対するサーボの角度。機首を 30° 下げると、ピッチ -30° の指令に対して約 -15°（ヨー 60° のとき）が届く。`FPV_GIMBAL_ROLL_PITCH_FRAME=vehicle` で、指令の方向とのずれが 15〜26° から 4〜10° に、映像の水平線の傾きが 15〜25° から 3° 以下になる |
 | 角速度・`delta_yaw` | どちらの構成でも、すべて NaN |
 | `GIMBAL_MANAGER_INFORMATION` / `GIMBAL_MANAGER_STATUS` / `GIMBAL_DEVICE_INFORMATION` | 要求しない限り届かない |
 | MAVLink の分岐 | `--out` を 2 つ指定すると、ジンバルのメッセージも含めて両方に同じ内容が届く（2 つのポートで受信して確認。QGroundControl の実物はつないでいない） |
