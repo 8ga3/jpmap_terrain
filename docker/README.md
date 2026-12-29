@@ -4,6 +4,8 @@
 
 `spec/demos.md`「静的CDNへのデプロイ」節の Nginx 設定例と同じ内容（[nginx.conf](nginx.conf)）を使用しており、Docker上（`nginx:alpine`）で実際に動作検証済み。デモ識別子付きの短縮URL（例: `/viewer`, `/viewer/@35.68,139.76`）が `viewer.html` へ正しく解決される。
 
+FPV 配信サーバー（MAVLink を受信し、地形の映像を RTSP で配信する）の Docker 構成は [fpv/](fpv/) にあり、手順は [server/README.md](../server/README.md) の「映像配信（RTSP）」に書いている。このファイルは、デモサイトの配信だけを扱う。
+
 ## ファイル構成
 
 | ファイル | 役割 |

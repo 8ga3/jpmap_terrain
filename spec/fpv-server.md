@@ -2,13 +2,15 @@
 
 `server/` は、ドローンの MAVLink テレメトリを受信し、その位置・姿勢で描いた地形の映像を配信するための Node.js アプリケーション。ライブラリ本体（npm 公開物）には含めない。
 
-現在実装しているのは、MAVLink の受信、カメラの向きの計算、WebSocket でのブラウザへの転送と、受け取った位置・姿勢で地形を描く表示ページまで。映像配信は未実装。
+MAVLink を受信してカメラの向きを求め、WebSocket でブラウザへ送る。表示ページがその位置・姿勢で地形を描き、映像配信がその画面を H.264 にして RTSP で配信する。
 
 ## 構成
 
 | パス | 役割 |
 | --- | --- |
-| `server/src/main.ts` | 起動処理。設定を読み、受信経路とデコーダをつなぐ |
+| `server/src/main.ts` | 起動処理（映像配信なし）。設定を読み、`startFpvServer` を呼ぶ |
+| `server/src/streamMain.ts` | 起動処理（映像配信つき）。`startFpvServer` に加えて、表示ページの配信・Xvfb・ブラウザ・RTSP サーバーを起動する |
+| `server/src/app.ts` | 受信経路とデコーダをつなぎ、WebSocket での転送を始める（`startFpvServer`） |
 | `server/src/config.ts` | 環境変数から設定を読む（`parseConfig`） |
 | `server/src/mavlink/transport.ts` | UDP の待ち受け（`listenUdp`）と TCP の接続（`connectTcp`） |
 | `server/src/mavlink/frameSplitter.ts` | バイト列を MAVLink のフレームに区切り、CRC を検証する（`FrameSplitter`） |
@@ -23,6 +25,12 @@
 | `server/src/stream/poseMessage.ts` | ブラウザへ送る位置・姿勢の形式（`PoseMessage`）と組み立て（`buildPoseMessage`） |
 | `server/src/stream/poseServer.ts` | WebSocket で位置・姿勢を一定のレートで送る（`startPoseServer`） |
 | `server/src/math/quaternion.ts` | クォータニオンの演算 |
+| `server/src/video/videoConfig.ts` | 環境変数から映像配信の設定を読む（`parseVideoConfig`） |
+| `server/src/video/commands.ts` | Xvfb・ブラウザ・RTSP サーバーの起動引数と、GStreamer のパイプライン（`buildRtspLaunch`）を組み立てる |
+| `server/src/video/staticServer.ts` | ビルド済みの表示ページを配信する（`startStaticServer`） |
+| `server/src/video/supervisor.ts` | プログラムを起動し、出力をログへ流し、終了を待つ（`startProcess`） |
+| `server/src/video/rtspServer.py` | GStreamer のパイプラインを RTSP で配信する（`gst-rtsp-server`） |
+| `docker/fpv/` | 映像配信つきで起動する Docker の構成（`Dockerfile` / `compose.yaml`） |
 | `server/viewer/index.html` | 表示ページの HTML |
 | `src/fpv/index.ts` | 表示ページの本体。地形を作り、受信した位置・姿勢をカメラへ適用する |
 | `src/fpv/poseClient.ts` | WebSocket の受信と再接続（`connectPoseClient`） |
@@ -234,7 +242,7 @@ ArduPilot SITL（ArduCopter V4.6.3 / V4.7.3）で確かめた結果。手順と�
 WebSocket で受け取った位置とカメラの向きを、グローブ地形のカメラへ適用して描くページ。ローカルで FPV サーバーと合わせて使う。起動手順とクエリの一覧は [server/README.md](../server/README.md) の「表示ページ」。
 
 - 地形の描画はライブラリ本体（`src/`）を使うため、ソースは `src/fpv/` に置き、リポジトリルートの型検査・lint・Unit test の対象にする。サーバー側の型（`server/src/stream/poseMessage.ts`）は import せず、受信した値を検証してから使う。
-- 専用の Vite 設定（`vite.fpv.config.ts`、`npm run start:fpv-viewer`）で配信する。デモの Vite 設定（`vite.config.ts`）の入力には含めないため、デモポータルと公開デモサイトの成果物には入らない。
+- 専用の Vite 設定（`vite.fpv.config.ts`、`npm run start:fpv-viewer`）で配信する。デモの Vite 設定（`vite.config.ts`）の入力には含めないため、デモポータルと公開デモサイトの成果物には入らない。映像配信用のビルド（`npm run build:fpv-viewer`）は `server/viewer/dist/` へ出力する。
 - 開発サーバーは `127.0.0.1:8081` で待ち受ける。localhost のページのため、FPV サーバーの接続元の制限（上の「接続元の制限」）を設定なしで通る。
 
 ### 位置・姿勢からカメラへの変換
@@ -260,6 +268,60 @@ WebSocket で受け取った位置とカメラの向きを、グローブ地形�
 - 5 秒間何も届かなければ、切れたものとして接続し直す。FPV サーバーは位置・姿勢が分からない間も送り続けるため、無通信は接続の異常とみなせる。
 - 再接続までの間は、最後に受信した位置・姿勢の映像を表示し続ける。
 
+## 映像配信（RTSP）
+
+表示ページの画面を H.264 にして RTSP で配信する。Linux 用で、`server/src/streamMain.ts`（`npm run start:stream --workspace server`）が次を順に起動する。起動手順は [server/README.md](../server/README.md) の「映像配信（RTSP）」。
+
+```text
+MAVLink ─► FPV サーバー ─(WebSocket)─► 表示ページ（Chromium、Xvfb の画面）
+                                              │ ximagesrc
+                                              ▼
+                       videoconvert ─► H.264 エンコーダ ─► h264parse ─► rtph264pay ─► RTSP
+```
+
+1. FPV サーバー（MAVLink の受信と WebSocket。`main.ts` と同じ）
+2. 表示ページの配信（`server/viewer/dist/` を `127.0.0.1` の HTTP で配信する。GET / HEAD だけに応え、ディレクトリの外は読ませない）
+3. 仮想ディスプレイ（`Xvfb`、映像と同じ大きさ、TCP では待ち受けない）
+4. ブラウザ（`chromium`、キオスク表示で表示ページを `clean=1` で開く）
+5. RTSP サーバー（`rtspServer.py`）
+
+- WebSocket の送信レート（`FPV_WS_RATE_HZ`）は、指定がなければ映像のフレームレートに合わせる。
+- NVIDIA の GPU を必須にしない。既定では、ブラウザの WebGL は SwiftShader（CPU）で描き、描画エンジンは WebGL2 に固定し、エンコードは `x264enc` を使う。
+- 3〜5 のどれかが終了したら、全体を終了する（終了コード 1）。起動の途中で終了が始まったときは、残りを起動しない。起動し直すのは、起動した側（Docker の `restart`）に任せる。終了の合図（SIGINT / SIGTERM）では、起動の逆順に止める。
+- ブラウザは、コンテナで使えないため Chromium のサンドボックスを外して（`--no-sandbox`）動かす。開くのは同じマシンで配信する表示ページだけで、プロセスは root ではないユーザーで動かす。
+
+### パイプライン
+
+```text
+ximagesrc display-name=:99 use-damage=false show-pointer=false
+  ! video/x-raw,framerate=<fps>/1
+  ! videoconvert ! video/x-raw,format=I420
+  ! <FPV_VIDEO_ENCODER>
+  ! h264parse config-interval=-1
+  ! rtph264pay name=pay0 pt=96
+```
+
+- エンコーダは `FPV_VIDEO_ENCODER` の値をそのまま入れる。既定は `x264enc tune=zerolatency speed-preset=ultrafast bitrate=4000 key-int-max=30`。
+- 値はパイプラインの記述へ埋め込むため、要素 1 つとそのプロパティ（`名前=値` の並び）の形だけを受け付ける。`!` で別の要素をつなぐ記述や、空白・引用符を含む値は、起動時にエラーにする（設定から別の要素をつなげないようにするため）。指定した要素のプロパティは制限しない。
+- `h264parse config-interval=-1` で、キーフレームごとに SPS / PPS を送る。途中から再生を始めたクライアントは、次のキーフレームで復号を始められる。
+- パイプラインは、接続したクライアント全体で 1 本を共有する。クライアントごとに取り込みとエンコードを増やさない。
+- 記述の誤り（存在しない要素など）は、RTSP サーバーの起動時に検出して終了する（終了コード 2）。
+
+### RTSP の待ち受け
+
+- 既定は `127.0.0.1:8554`、パスは `/fpv`。Docker のイメージでは、コンテナの外から届くよう `0.0.0.0` で待ち受け、外へ公開する範囲は `compose.yaml` のポートの割り当て（既定は `127.0.0.1`）で決める。
+- 認証も暗号化もない。接続できれば誰でも映像を見られるため、待ち受けを広げるのは、信頼できるネットワークに限る。
+- 映像（RTP）は、既定では RTSP と同じ TCP 接続だけで送る（`FPV_RTSP_TRANSPORT=tcp`）。UDP を求めたクライアントには 461（Unsupported Transport）を返し、クライアントは TCP で接続し直す。UDP のポートはその都度決まり、Docker のポートの割り当てや NAT を通らないため。`any` にすると、クライアントが求めれば UDP でも送る。
+
+### 制約
+
+- 対応するのは Linux（X11）だけ。macOS / Windows では Docker で動かす。
+- Xvfb は認証なしで起動するため、同じマシンのほかのユーザーが画面を読み、ブラウザへ入力を送れる。Docker の構成ではコンテナにほかのユーザーがいないため届かない。Docker を使わずに動かすのは、ほかのユーザーがいないマシンに限る。
+- ブラウザから WebSocket への接続先は、`FPV_WS_HOST` に合わせる（すべてのアドレスで待ち受けているときは localhost）。
+- 映像には、地形の読み込み途中の状態もそのまま映る。視点が速く回ると、新しく視界に入った範囲の読み込みが終わるまで、粗い地形や、読み込み済みの地形の断面が映る。
+- ブラウザは、映像のフレームレートに関係なく描画を続ける。GPU を使わない構成では、CPU を数コア分使い続ける。
+- 遅延（MAVLink の受信から映像が届くまで）は計測していない。
+
 ## 設定（環境変数）
 
 | 変数 | 既定値 | 内容 |
@@ -275,8 +337,28 @@ WebSocket で受け取った位置とカメラの向きを、グローブ地形�
 | `FPV_GIMBAL_ROLL_PITCH_FRAME` | `earth` | ジンバル姿勢のロール・ピッチの基準。`earth`: 水平基準。`vehicle`: 機体に対する角度（ArduPilot のサーボジンバル） |
 | `FPV_WS_HOST` | `127.0.0.1` | WebSocket を待ち受けるアドレス |
 | `FPV_WS_PORT` | `18765` | WebSocket を待ち受けるポート |
-| `FPV_WS_RATE_HZ` | `30` | 位置・姿勢の送信レート（1〜120）。映像のフレームレートに合わせる |
+| `FPV_WS_RATE_HZ` | `30`（映像配信つきの起動では `FPV_VIDEO_FPS` の値） | 位置・姿勢の送信レート（1〜120）。映像のフレームレートに合わせる |
 | `FPV_WS_ALLOWED_ORIGINS` | （なし） | WebSocket の接続を許可するページのオリジン（`http://example.com:8080` の形、カンマ区切り）。localhost のページは指定しなくても許可する。`*` ですべて許可する |
+
+映像配信つきの起動（`streamMain.ts`）では、次も読む。
+
+| 変数 | 既定値 | 内容 |
+| --- | --- | --- |
+| `FPV_VIDEO_WIDTH` | `1280` | 映像の幅（px、160〜3840、偶数） |
+| `FPV_VIDEO_HEIGHT` | `720` | 映像の高さ（px、120〜2160、偶数） |
+| `FPV_VIDEO_FPS` | `15` | フレームレート（1〜60） |
+| `FPV_VIDEO_ENCODER` | `x264enc tune=zerolatency speed-preset=ultrafast bitrate=4000 key-int-max=30` | H.264 エンコーダ。GStreamer の要素 1 つと、そのプロパティ |
+| `FPV_RTSP_HOST` | `127.0.0.1`（Docker のイメージでは `0.0.0.0`） | RTSP を待ち受けるアドレス |
+| `FPV_RTSP_PORT` | `8554` | RTSP を待ち受けるポート |
+| `FPV_RTSP_PATH` | `/fpv` | 配信するパス（英数字・`_`・`-`） |
+| `FPV_RTSP_TRANSPORT` | `tcp` | 映像（RTP）の送り方。`tcp`: RTSP と同じ TCP 接続だけ。`any`: UDP でも送る |
+| `FPV_VIEWER_PORT` | `8081` | 表示ページを配信するポート（`127.0.0.1` だけで待ち受ける） |
+| `FPV_VIEWER_DIR` | `server/viewer/dist` | ビルド済みの表示ページのディレクトリ |
+| `FPV_VIEWER_FOV` | （表示ページの既定: `60`） | 垂直方向の画角（度、10〜150） |
+| `FPV_VIEWER_MAP_TYPE` | `photo` | `photo`（写真）または `standard`（標準地図） |
+| `FPV_BROWSER_PATH` | `chromium` | ブラウザ（Chromium）の実行ファイル |
+| `FPV_BROWSER_GL` | `software` | `software`: GPU を使わずに描く（SwiftShader、WebGL2）。`gpu`: ブラウザの既定に任せる |
+| `FPV_DISPLAY` | `:99` | 仮想ディスプレイの番号 |
 
 UDP の待ち受けは既定で localhost に限る。MAVLink（署名なし）は送信元を検証できず、待ち受けを広げると同じネットワークの誰でも偽の位置・姿勢を送り込めるため。別のホストやコンテナから受信するときは、信頼できるネットワークに限って `FPV_MAVLINK_HOST=0.0.0.0` などを指定する。
 

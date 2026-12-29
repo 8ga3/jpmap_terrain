@@ -1,0 +1,49 @@
+name: jpmap-terrain-fpv
+
+services:
+  fpv:
+    build:
+      context: ../..
+      dockerfile: docker/fpv/Dockerfile
+    image: jpmap-terrain-fpv:local
+    # 既定では、このマシンからだけ使えるようにする（127.0.0.1 に割り当てる）。
+    # MAVLink にも RTSP にも認証・暗号化がないため、ほかのマシンから使うときは、
+    # 信頼できるネットワークに限って `127.0.0.1:` を外す。
+    ports:
+      # MAVLink（UDP）の受信
+      - "127.0.0.1:14550:14550/udp"
+      # RTSP（制御）
+      - "127.0.0.1:8554:8554/tcp"
+    environment:
+      # MAVLink の受け取り方。udp: 上のポートで待ち受ける。tcp: 指定した先へ接続する
+      # （このマシンで動く SITL へは `host.docker.internal` で届く）。
+      FPV_MAVLINK_TRANSPORT: ${FPV_MAVLINK_TRANSPORT:-udp}
+      FPV_MAVLINK_HOST: ${FPV_MAVLINK_HOST:-0.0.0.0}
+      FPV_MAVLINK_PORT: ${FPV_MAVLINK_PORT:-}
+      # 映像の大きさとフレームレート
+      FPV_VIDEO_WIDTH: ${FPV_VIDEO_WIDTH:-1280}
+      FPV_VIDEO_HEIGHT: ${FPV_VIDEO_HEIGHT:-720}
+      FPV_VIDEO_FPS: ${FPV_VIDEO_FPS:-15}
+      # H.264 エンコーダ（GStreamer の要素とプロパティ）。空なら x264enc を使う。
+      FPV_VIDEO_ENCODER: ${FPV_VIDEO_ENCODER:-}
+      # 表示ページの画角（度）と地図の種類（photo / standard）
+      FPV_VIEWER_FOV: ${FPV_VIEWER_FOV:-}
+      FPV_VIEWER_MAP_TYPE: ${FPV_VIEWER_MAP_TYPE:-}
+      # ジンバル姿勢のロール・ピッチの基準（earth / vehicle）
+      FPV_GIMBAL_ROLL_PITCH_FRAME: ${FPV_GIMBAL_ROLL_PITCH_FRAME:-}
+    # Linux の Docker Engine でも `host.docker.internal` でホストへ届くようにする。
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # X11 のソケットとブラウザのプロファイルを置く。コンテナが強制終了されても、
+    # 起動し直すたびに空になり、前回の Xvfb のロックファイルが残らない。
+    tmpfs:
+      - /tmp:mode=1777
+    # 追加の権限は要らない。
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # Chromium は共有メモリを多く使う。既定（64 MB）では足りない。
+    shm_size: "1gb"
+    init: true
+    restart: unless-stopped

@@ -2,7 +2,7 @@
 
 ドローンの MAVLink テレメトリを受信する Node.js アプリケーション。仕様は [spec/fpv-server.md](../spec/fpv-server.md)。
 
-現在実装しているのは、MAVLink の受信、カメラの向き（ジンバル姿勢）の計算、WebSocket でのブラウザへの転送と、受け取った位置・姿勢で地形を描く表示ページまで。映像配信は未実装。
+MAVLink を受信してカメラの向き（ジンバル姿勢）を求め、WebSocket でブラウザへ送る。表示ページがその位置・姿勢で地形を描き、Docker の構成ではその映像を RTSP で配信する。
 
 ## 起動
 
@@ -70,6 +70,172 @@ http://127.0.0.1:8081/?clean=1&width=1280&height=720&fov=80
 ```
 
 FPV サーバーの `FPV_WS_PORT` を変えたときは、`ws` で接続先を指定する（例: `?ws=ws://127.0.0.1:9000`）。
+
+## 映像配信（RTSP）
+
+機体のカメラから見える地形の映像を、H.264 にして RTSP で配信する。仮想ディスプレイ（Xvfb）上のブラウザ（Chromium）で表示ページを開き、その画面を GStreamer で取り込んでエンコードする。Linux 用で、Docker の構成（[docker/fpv/](../docker/fpv/)）で動かす。GPU は使わない（描画は SwiftShader、エンコードは `x264enc`）。
+
+### 起動
+
+```shell
+cd docker/fpv
+docker compose up -d --build
+docker compose logs -f
+```
+
+次のログが出たら、配信を始めている。
+
+```text
+[video] 1280x720 @ 15 fps, encoder "x264enc tune=zerolatency speed-preset=ultrafast bitrate=4000 key-int-max=30", rtsp://0.0.0.0:8554/fpv
+[rtsp] serving rtsp://0.0.0.0:8554/fpv
+```
+
+VLC で `rtsp://127.0.0.1:8554/fpv` を開く（「メディア」→「ネットワークストリームを開く」、またはコマンドで `vlc rtsp://127.0.0.1:8554/fpv`）。位置・姿勢が届くまでは、東京駅の上空が映る。
+
+```shell
+# 映像の形式を確かめる
+ffprobe rtsp://127.0.0.1:8554/fpv
+
+# 止める
+docker compose down
+```
+
+- 再生を始めてから映像が出るまで、最大 2 秒かかる（キーフレームの間隔）。地形は、タイルを読み込みながら少しずつ細かくなる。
+- コンテナは、地理院タイルを取得するためにインターネットへ接続する。
+- 起動時に `[xvfb] _XSERVTransmkdir: ERROR: euid != 0,directory /tmp/.X11-unix will not be created.` が出るが、動作には影響しない（root ではないユーザーで動かしているため）。
+- 配信は、接続したクライアント全体で 1 本を共有する。画面の取り込みとエンコードは、クライアントがいる間だけ動く。ブラウザの描画は、クライアントがいなくても続ける。
+- 視点が速く回ると、新しく視界に入った遠くの地形の読み込みが追いつかず、読み込みが終わるまで青い面や地形の断面が映ることがある。
+- ブラウザ・Xvfb・RTSP サーバーのどれかが終了したら、全体を終了する。`compose.yaml` の `restart: unless-stopped` で、コンテナごと起動し直す。設定の誤りで起動できないときは再起動を繰り返すため、`docker compose logs` で原因を確かめる。
+
+### MAVLink の受け取り
+
+コンテナは、UDP の 14550 で MAVLink を待ち受ける。`compose.yaml` は、このポートをホストの `127.0.0.1:14550` に割り当てる。
+
+- ホストで動くプログラムからは、`127.0.0.1:14550` へ送る。
+- 別のコンテナ（SITL など）からは、FPV のネットワークにそのコンテナをつなぎ、サービス名 `fpv` 宛てに送る。ホストを経由しないため、Docker の種類によらず届く。
+
+  ```shell
+  # 例: ardupilot_sitl_docker のコンテナを FPV のネットワークにつなぐ
+  docker network connect jpmap-terrain-fpv_default ardupilot-sitl
+  # sim_vehicle.py の --mavproxy-args で、送り先を fpv にする
+  #   --mavproxy-args="--out udp:fpv:14550 --streamrate 10 ..."
+  ```
+
+- Colima（macOS）は、ホストからコンテナへの UDP のポート転送に対応していないため、ホストの `127.0.0.1:14550` へ送っても届かない（実測）。上のようにコンテナ同士をつなぐか、TCP で接続する。
+- TCP で接続するときは、接続先を環境変数で指定する。
+
+  ```shell
+  FPV_MAVLINK_TRANSPORT=tcp FPV_MAVLINK_HOST=host.docker.internal FPV_MAVLINK_PORT=5762 docker compose up -d
+  ```
+
+受信できていれば、ログの `[mavlink] received in last 5000 ms: ...` の数が 0 でなくなる。
+
+### QGroundControl で見る
+
+SITL の機体を QGroundControl（QGC）で飛ばしながら、その映像を QGC の画面に出す手順。QGC 5.1（macOS）、ArduPilot 4.7 の SITL（[ardupilot_sitl_docker](https://github.com/8ga3/ardupilot_sitl_docker)）、Colima の組み合わせで確かめた。
+
+1. FPV のコンテナを起動する（上の「起動」）。
+2. SITL のコンテナを起動し、FPV のネットワークにつなぐ。
+
+   ```shell
+   # ardupilot_sitl_docker のディレクトリで
+   docker compose up -d
+   docker network connect jpmap-terrain-fpv_default ardupilot-sitl
+   ```
+
+3. QGC を起動する（UDP の 14550 で待ち受ける）。
+4. ジンバル付きの機体を起動する。MAVLink の送り先を、FPV のコンテナと QGC の 2 つにする。
+
+   ```shell
+   docker exec -it ardupilot-sitl ./Tools/autotest/sim_vehicle.py \
+     -v ArduCopter -f X \
+     -l 35.5236,138.7460,835,180 \
+     --no-rebuild --wipe-eeprom --sysid=1 --instance=0 \
+     -M --add-param-file=params/gimbal-solo.parm \
+     --mavproxy-args="--out udp:fpv:14550 --out udp:host.docker.internal:14550 --state-basedir=/tmp/mavlink-sitl"
+   ```
+
+   `-l` は開始地点（緯度,経度,標高,機首の方位）。上の例は河口湖の北岸。標高は実際の地表に合わせる（映像の視点は地表より下にならないよう補正するが、高すぎると宙に浮いた位置から始まる）。
+
+5. QGC の設定を変える（初回だけ）。
+   - 「Application Settings」→「General」→「Video」で、Source を `RTSP Video Stream`、RTSP URL を `rtsp://127.0.0.1:8554/fpv` にする。
+   - 「Application Settings」→「Fly View」で、`Enable on Screen Camera Control` を有効にする。
+6. Fly 画面で離陸する。左下の小さい画面をクリックすると、映像と地図が入れ替わる。
+   - 映像をドラッグすると、ジンバルが動いてカメラの向きが変わる。
+   - 地図をクリックして「Go to location」を選ぶと、機体が移動する。
+
+地上にいる間は、地面だけが映る。
+
+### 設定
+
+`docker compose up` を実行するシェルの環境変数（または `docker/fpv/.env`）で指定する。
+
+| 変数 | 既定値 | 内容 |
+| --- | --- | --- |
+| `FPV_VIDEO_WIDTH` / `FPV_VIDEO_HEIGHT` | `1280` / `720` | 映像の大きさ（px、偶数） |
+| `FPV_VIDEO_FPS` | `15` | フレームレート（1〜60） |
+| `FPV_VIDEO_ENCODER` | `x264enc tune=zerolatency speed-preset=ultrafast bitrate=4000 key-int-max=30` | H.264 エンコーダ。GStreamer の要素 1 つと、そのプロパティ（`名前=値`） |
+| `FPV_VIEWER_FOV` | `60` | 垂直方向の画角（度、10〜150）。実機のカメラに合わせる |
+| `FPV_VIEWER_MAP_TYPE` | `photo` | `photo`（写真）または `standard`（標準地図） |
+| `FPV_GIMBAL_ROLL_PITCH_FRAME` | `earth` | ジンバル姿勢のロール・ピッチの基準（「SITL での検証」を参照） |
+| `FPV_MAVLINK_TRANSPORT` / `FPV_MAVLINK_HOST` / `FPV_MAVLINK_PORT` | `udp` / `0.0.0.0` / `14550` | MAVLink の受け取り方（上の「MAVLink の受け取り」） |
+
+ここにない変数（[spec/fpv-server.md](../spec/fpv-server.md) の「設定（環境変数）」）を使うときは、`compose.yaml` の `environment` に足す。
+
+```shell
+# 640x360、10 fps、OpenH264 でエンコードする
+FPV_VIDEO_WIDTH=640 FPV_VIDEO_HEIGHT=360 FPV_VIDEO_FPS=10 \
+  FPV_VIDEO_ENCODER="openh264enc bitrate=2000000" docker compose up -d
+```
+
+### 負荷とエンコーダの差し替え
+
+GPU を使わない構成では、描画とエンコードの両方を CPU で行う。Apple M シリーズ上の Docker（arm64、Colima、CPU 6 個を割り当て）での実測は次のとおり。
+
+- コンテナの CPU 使用率は 520〜570 %（5〜6 コア分）、メモリは約 600 MB。CPU のほとんどはブラウザの描画（SwiftShader）が使い、映像の大きさやクライアントの有無では変わらなかった。エンコード（x264、`ultrafast`）は数 % だった。
+- 旋回し続ける視点を 30 fps で配信したとき、20 秒（600 フレーム）のうち、前のフレームと絵が違ったのは 1280x720 で 537、960x540 で 556、640x360 で 549 フレームだった（約 27 fps で描画できている）。
+
+CPU が足りないマシンでは、映像のフレームレートは保たれるが、同じ画面が続けて送られて動きが粗くなる。その場合は、大きさとフレームレートを下げる。
+
+`FPV_VIDEO_ENCODER` で、エンコーダの要素を差し替えられる。値はパイプラインの `videoconvert ! video/x-raw,format=I420` と `h264parse` の間に入る。
+
+| エンコーダ | 指定の例 | 使える環境 |
+| --- | --- | --- |
+| x264（既定） | `x264enc tune=zerolatency speed-preset=ultrafast bitrate=4000 key-int-max=30` | どこでも（`bitrate` は kbit/s） |
+| OpenH264 | `openh264enc bitrate=2000000` | どこでも（`bitrate` は bit/s） |
+| NVIDIA（NVENC） | `nvh264enc bitrate=4000` | NVIDIA の GPU とドライバ、NVIDIA Container Toolkit |
+| VA-API（Intel / AMD） | `vah264enc bitrate=4000` | `/dev/dri` をコンテナに渡した Linux |
+
+動作を確かめたのは x264 と OpenH264 だけ。NVENC と VA-API は、GPU をコンテナへ渡す設定（`compose.yaml` の `deploy.resources` や `devices`）と、イメージへのドライバの追加が別に要る。イメージにない要素を指定すると、`[rtsp] invalid pipeline: no element "..."` を出して終了する。
+
+GPU で描画もさせるときは、`FPV_BROWSER_GL=gpu` を `compose.yaml` の `environment` に足す（SwiftShader を使う引数を外し、描画エンジンの選択を表示ページに任せる）。未検証。
+
+### 公開する範囲
+
+- RTSP には認証も暗号化もない。接続できれば、誰でも映像（機体が見ている場所）を見られる。
+- `compose.yaml` は、RTSP（8554/tcp）と MAVLink（14550/udp）を `127.0.0.1` に割り当てるため、既定ではこのマシンからしか使えない。ほかのマシンから再生するときは、信頼できるネットワークに限って、`ports` の `127.0.0.1:` を外す。
+- 映像（RTP）は、RTSP と同じ TCP 接続で送る（RTP over RTSP）。使うポートは 8554/tcp の 1 つだけ。UDP での受信を求めたプレーヤーには対応していないと答えるため、VLC や ffmpeg は設定なしで TCP に切り替わる。UDP でも送るには `FPV_RTSP_TRANSPORT=any` を指定するが、UDP のポートはその都度決まるため、Docker のポートの割り当てを通しては届かない。
+- ブラウザは、コンテナの中で Chromium のサンドボックスなし（`--no-sandbox`）で動かす。開くのは、同じコンテナで配信する表示ページと地理院タイルだけ。コンテナは root ではないユーザーで動かす。
+
+### 映像に映る地図の取り扱い
+
+映像には地理院タイル（国土地理院）の地図・写真が映る。映像の右下に、出典（「地理院タイル」）を常に表示している。
+
+- 映像や、そこから切り出した画像を配信・公開・再配布するときは、[国土地理院コンテンツ利用規約](https://www.gsi.go.jp/kikakuchousei/kikakuchousei40182.html)と[地理院タイルの利用について](https://maps.gsi.go.jp/development/ichiran.html)に従い、出典を明記する。映像の中の出典表示を、切り抜きや重ね合わせで隠さない。
+- 写真（`photo`）には、国土地理院以外が撮影・提供したデータを含むズームレベルがある。出典の書き方は、上の「地理院タイル一覧」の各タイルの説明に従う。
+- タイルはコンテナのブラウザが視点に合わせてその都度取得する。まとめて取得する使い方（大量の一括ダウンロード）にはしない。
+
+### Docker を使わずに動かす（Linux）
+
+`Xvfb`、`chromium`、GStreamer（`gst-rtsp-server` と Python の GObject バインディングを含む）を入れた Linux なら、リポジトリルートから直接起動できる。必要なパッケージは [docker/fpv/Dockerfile](../docker/fpv/Dockerfile) を参照。
+
+```shell
+npm ci
+npm run build:fpv-viewer
+npm run start:stream --workspace server
+```
+
+この場合、RTSP は既定で `127.0.0.1:8554` だけで待ち受ける（`FPV_RTSP_HOST` で変える）。Docker を使わない起動は未検証。Xvfb を認証なしで起動するため、同じマシンのほかのユーザーが画面を読み、ブラウザへ入力を送れる。ほかのユーザーがいないマシンに限って使う。
 
 ## SITL での検証
 
